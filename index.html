@@ -224,7 +224,8 @@ async function load(){
   try {
     const data = await api({ action: 'list' });
     products = (data.products || []).map(p => ({ code: String(p.code), name: p.name || '', brand: p.brand || '', category: p.category || '', spec: !!p.spec, ai: !!p.spec && !!p.ai, specs: p.specs || [], fail: p.spec ? '' : (p.fail || ''), synced: !!p.spec && !!p.synced }));
-    run.clear(); selected.clear();
+    run.clear(); selected.clear(); urlFailed.clear();
+    Object.keys(urlMap).forEach(k => { if (!urlMap[k]) delete urlMap[k]; });
     fillSelect('#fBrand', 'All brands', products.map(p => p.brand));
     fillSelect('#fCat', 'All categories', products.map(p => p.category));
     $('#sub').textContent = 'Abed Tahan · Full Data Sheet · updated ' + new Date().toLocaleTimeString();
@@ -283,7 +284,31 @@ function statusPill(p){
 }
 // what can be ticked: AI-filled products to sync in the Filled by AI tab, products without specs elsewhere
 const canPick = p => tab === 'ai' ? (p.ai && !p.synced) : !p.spec;
-const viewUrl = code => cfg().url + '?' + new URLSearchParams({ action: 'view', code, key: cfg().key });
+// direct product links (abedtahan.com/products/...), looked up on Shopify by SKU for the rows on screen
+let urlMap = {};
+try { urlMap = JSON.parse(store.get('specs_urls') || '{}') || {}; } catch (e) { urlMap = {}; }
+const urlPending = new Set(), urlFailed = new Set();
+function storeLink(p){
+  const u = urlMap[p.code];
+  if (u) return '<a class="view" target="_blank" rel="noopener" href="' + esc(u) + '">View ↗</a>';
+  if (u === '') return '<span class="selinfo">Not on store</span>';
+  return '<span class="selinfo">' + (urlFailed.has(p.code) ? '–' : '…') + '</span>';
+}
+async function resolveUrls(codes){
+  const need = codes.filter(c => urlMap[c] === undefined && !urlPending.has(c) && !urlFailed.has(c));
+  if (!need.length) return;
+  need.forEach(c => urlPending.add(c));
+  try {
+    const r = await api({ action: 'urls', codes: JSON.stringify(need) });
+    if (!r.ok || !r.urls) throw new Error('no links');
+    Object.assign(urlMap, r.urls);
+    const keep = {};
+    Object.keys(urlMap).forEach(k => { if (urlMap[k]) keep[k] = urlMap[k]; });
+    store.set('specs_urls', JSON.stringify(keep));
+  } catch (e) { need.forEach(c => urlFailed.add(c)); }
+  need.forEach(c => urlPending.delete(c));
+  render();
+}
 function render(){
   renderKpis();
   const nYes = products.filter(p => p.spec).length;
@@ -300,8 +325,9 @@ function render(){
   const slice = filtered.slice(page * PAGE, page * PAGE + PAGE);
   $('#rows').innerHTML = slice.length ? slice.map(p =>
     '<tr class="' + (p.spec ? 'click ' : '') + (p.synced ? 'synced' : '') + '"' + (p.spec ? ' title="Click to see the specs"' : '') + ' data-row="' + esc(p.code) + '"><td><input type="checkbox" data-code="' + esc(p.code) + '"' + (selected.has(p.code) ? ' checked' : '') + (canPick(p) ? '' : ' disabled') + '></td>' +
-    '<td class="code">' + esc(p.code) + '</td><td>' + esc(p.name) + '</td><td>' + esc(p.brand) + '</td><td>' + esc(p.category) + '</td><td>' + statusPill(p) + '</td><td><a class="view" target="_blank" rel="noopener" href="' + esc(viewUrl(p.code)) + '">View ↗</a></td></tr>'
+    '<td class="code">' + esc(p.code) + '</td><td>' + esc(p.name) + '</td><td>' + esc(p.brand) + '</td><td>' + esc(p.category) + '</td><td>' + statusPill(p) + '</td><td>' + storeLink(p) + '</td></tr>'
   ).join('') : '<tr><td colspan="7" class="empty">No products match</td></tr>';
+  resolveUrls(slice.map(p => p.code));
   $('#pageInfo').textContent = filtered.length.toLocaleString() + ' products · page ' + (page + 1) + ' of ' + pages;
   $('#prev').disabled = page === 0;
   $('#next').disabled = page >= pages - 1;
