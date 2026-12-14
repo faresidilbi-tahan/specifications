@@ -46,6 +46,8 @@ button,select,input{font:inherit;color:inherit}
 .tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
 .tabs button b{font-weight:900;margin-left:6px;font-size:12px;background:var(--line);padding:2px 8px;border-radius:99px}
 tr.click{cursor:pointer}
+a.view{color:var(--accent);font-weight:700;text-decoration:none;white-space:nowrap}
+a.view:hover{text-decoration:underline}
 tr.synced td{opacity:.5;filter:grayscale(1) blur(.5px);transition:all .15s}
 tr.synced:hover td{opacity:.85;filter:none}
 .specs{width:100%;font-size:14px;margin:4px 0 14px}
@@ -147,8 +149,8 @@ dialog p{color:var(--muted);font-size:14px;margin:0 0 14px;line-height:1.5}
     </div>
     <div class="tscroll">
       <table>
-        <thead><tr><th style="width:34px"><input type="checkbox" id="pageAll" title="Select this page"></th><th>Code</th><th>Product</th><th>Brand</th><th>Category</th><th>Specs</th></tr></thead>
-        <tbody id="rows"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+        <thead><tr><th style="width:34px"><input type="checkbox" id="pageAll" title="Select this page"></th><th>Code</th><th>Product</th><th>Brand</th><th>Category</th><th>Specs</th><th>Store</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="7" class="empty">Loading…</td></tr></tbody>
       </table>
     </div>
     <div class="pager"><span id="pageInfo"></span><button class="btn" id="prev">Prev</button><button class="btn" id="next">Next</button></div>
@@ -218,7 +220,7 @@ function showErr(msg){ const el = $('#err'); el.textContent = msg || ''; el.styl
 async function load(){
   if (!cfg().url || !cfg().key) { openSettings(); return; }
   showErr('');
-  $('#rows').innerHTML = '<tr><td colspan="6" class="empty">Loading…</td></tr>';
+  $('#rows').innerHTML = '<tr><td colspan="7" class="empty">Loading…</td></tr>';
   try {
     const data = await api({ action: 'list' });
     products = (data.products || []).map(p => ({ code: String(p.code), name: p.name || '', brand: p.brand || '', category: p.category || '', spec: !!p.spec, ai: !!p.spec && !!p.ai, specs: p.specs || [], fail: p.spec ? '' : (p.fail || ''), synced: !!p.spec && !!p.synced }));
@@ -229,7 +231,7 @@ async function load(){
     applyFilters();
   } catch (e) {
     showErr('Could not load products: ' + e.message + '. Check Settings and that the n8n workflow is active.');
-    $('#rows').innerHTML = '<tr><td colspan="6" class="empty">Nothing loaded</td></tr>';
+    $('#rows').innerHTML = '<tr><td colspan="7" class="empty">Nothing loaded</td></tr>';
   }
 }
 function fillSelect(sel, label, values){
@@ -281,6 +283,7 @@ function statusPill(p){
 }
 // what can be ticked: AI-filled products to sync in the Filled by AI tab, products without specs elsewhere
 const canPick = p => tab === 'ai' ? (p.ai && !p.synced) : !p.spec;
+const viewUrl = code => cfg().url + '?' + new URLSearchParams({ action: 'view', code, key: cfg().key });
 function render(){
   renderKpis();
   const nYes = products.filter(p => p.spec).length;
@@ -297,8 +300,8 @@ function render(){
   const slice = filtered.slice(page * PAGE, page * PAGE + PAGE);
   $('#rows').innerHTML = slice.length ? slice.map(p =>
     '<tr class="' + (p.spec ? 'click ' : '') + (p.synced ? 'synced' : '') + '"' + (p.spec ? ' title="Click to see the specs"' : '') + ' data-row="' + esc(p.code) + '"><td><input type="checkbox" data-code="' + esc(p.code) + '"' + (selected.has(p.code) ? ' checked' : '') + (canPick(p) ? '' : ' disabled') + '></td>' +
-    '<td class="code">' + esc(p.code) + '</td><td>' + esc(p.name) + '</td><td>' + esc(p.brand) + '</td><td>' + esc(p.category) + '</td><td>' + statusPill(p) + '</td></tr>'
-  ).join('') : '<tr><td colspan="6" class="empty">No products match</td></tr>';
+    '<td class="code">' + esc(p.code) + '</td><td>' + esc(p.name) + '</td><td>' + esc(p.brand) + '</td><td>' + esc(p.category) + '</td><td>' + statusPill(p) + '</td><td><a class="view" target="_blank" rel="noopener" href="' + esc(viewUrl(p.code)) + '">View ↗</a></td></tr>'
+  ).join('') : '<tr><td colspan="7" class="empty">No products match</td></tr>';
   $('#pageInfo').textContent = filtered.length.toLocaleString() + ' products · page ' + (page + 1) + ' of ' + pages;
   $('#prev').disabled = page === 0;
   $('#next').disabled = page >= pages - 1;
@@ -317,7 +320,7 @@ $('#rows').addEventListener('change', e => {
   render();
 });
 $('#rows').addEventListener('click', e => {
-  if (e.target.closest('td:first-child')) return;
+  if (e.target.closest('td:first-child') || e.target.closest('a')) return;
   const tr = e.target.closest('tr[data-row]'); if (!tr) return;
   const p = products.find(x => x.code === tr.dataset.row);
   if (!p || !p.spec) return;
