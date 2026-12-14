@@ -41,6 +41,11 @@ button,select,input{font:inherit;color:inherit}
 .catrow .c{text-align:right;color:var(--muted);font-size:13px}
 .catrow .bar{margin:0}.catrow .bar i{background:var(--bad)}
 .tablecard{padding:18px 20px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:14px}
+.tabs button{border:0;background:none;padding:10px 14px;font-weight:700;font-size:14px;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-1px}
+.tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
+.tabs button b{font-weight:900;margin-left:6px;font-size:12px;background:var(--line);padding:2px 8px;border-radius:99px}
+.pill.ai{background:rgba(110,86,207,.16);color:var(--accent)}
 .tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
 .tools input[type=search],.tools select,.field input{border:1px solid var(--line);background:var(--card);padding:9px 12px;border-radius:10px;font-size:14px;outline:none}
 .tools input[type=search]{flex:1;min-width:200px}
@@ -113,9 +118,14 @@ dialog p{color:var(--muted);font-size:14px;margin:0 0 14px;line-height:1.5}
   </section>
 
   <section class="card tablecard">
+    <div class="tabs" id="tabs">
+      <button data-tab="no" class="on">Need specs<b id="tNo">0</b></button>
+      <button data-tab="yes">Filled<b id="tYes">0</b></button>
+      <button data-tab="ai">Filled by AI<b id="tAi">0</b></button>
+      <button data-tab="all">All<b id="tAll">0</b></button>
+    </div>
     <div class="tools">
       <input type="search" id="q" placeholder="Search code, product or brand">
-      <select id="fStatus"><option value="no">No specs</option><option value="yes">With specs</option><option value="all">All products</option></select>
       <select id="fBrand"><option value="">All brands</option></select>
       <select id="fCat"><option value="">All categories</option></select>
     </div>
@@ -160,7 +170,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 const PAGE = 50, PARALLEL = 2;
 const DEFAULT_URL = 'https://n8n.srv838782.hstgr.cloud/webhook/specs-dashboard';
 
-let products = [], filtered = [], page = 0;
+let products = [], filtered = [], page = 0, tab = 'no';
 const selected = new Set();
 const run = new Map();           // code -> {s:'queued'|'working'|'done'|'fail', msg}
 let running = false, stopFlag = false;
@@ -195,7 +205,7 @@ async function load(){
   $('#rows').innerHTML = '<tr><td colspan="6" class="empty">Loading…</td></tr>';
   try {
     const data = await api({ action: 'list' });
-    products = (data.products || []).map(p => ({ code: String(p.code), name: p.name || '', brand: p.brand || '', category: p.category || '', spec: !!p.spec }));
+    products = (data.products || []).map(p => ({ code: String(p.code), name: p.name || '', brand: p.brand || '', category: p.category || '', spec: !!p.spec, ai: !!p.spec && !!p.ai }));
     run.clear(); selected.clear();
     fillSelect('#fBrand', 'All brands', products.map(p => p.brand));
     fillSelect('#fCat', 'All categories', products.map(p => p.category));
@@ -230,9 +240,9 @@ function renderKpis(){
   ).join('') : '<div class="empty">' + (total ? 'Every product has specs 🎉' : 'No data yet') + '</div>';
 }
 function applyFilters(){
-  const q = $('#q').value.trim().toLowerCase(), st = $('#fStatus').value, br = $('#fBrand').value, cat = $('#fCat').value;
+  const q = $('#q').value.trim().toLowerCase(), br = $('#fBrand').value, cat = $('#fCat').value;
   filtered = products.filter(p => {
-    const stOk = st === 'all' || (st === 'yes' ? p.spec : !p.spec) || run.has(p.code);
+    const stOk = tab === 'all' || (tab === 'yes' ? p.spec : tab === 'ai' ? p.ai : !p.spec) || (tab === 'no' && run.has(p.code));
     if (!stOk) return false;
     if (br && p.brand !== br) return false;
     if (cat && p.category !== cat) return false;
@@ -249,10 +259,16 @@ function statusPill(p){
     if (r.s === 'done') return '<span class="pill ok">Generated (' + r.msg + ')</span>';
     return '<span class="pill warn" title="' + esc(r.msg) + '">' + esc(r.msg) + '</span>';
   }
-  return p.spec ? '<span class="pill ok">Has specs</span>' : '<span class="pill bad">No specs</span>';
+  return p.ai ? '<span class="pill ai">Filled by AI</span>' : p.spec ? '<span class="pill ok">Has specs</span>' : '<span class="pill bad">No specs</span>';
 }
 function render(){
   renderKpis();
+  const nYes = products.filter(p => p.spec).length;
+  $('#tNo').textContent = (products.length - nYes).toLocaleString();
+  $('#tYes').textContent = nYes.toLocaleString();
+  $('#tAi').textContent = products.filter(p => p.ai).length.toLocaleString();
+  $('#tAll').textContent = products.length.toLocaleString();
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   page = Math.min(page, pages - 1);
   const slice = filtered.slice(page * PAGE, page * PAGE + PAGE);
@@ -285,9 +301,10 @@ $('#selNone').addEventListener('click', () => { selected.clear(); render(); });
 $('#cats').addEventListener('click', e => {
   const row = e.target.closest('.catrow'); if (!row) return;
   const cat = row.dataset.cat === 'No category' ? '' : row.dataset.cat;
-  $('#fCat').value = cat; $('#fStatus').value = 'no'; applyFilters();
+  $('#fCat').value = cat; tab = 'no'; applyFilters();
 });
-['#q', '#fStatus', '#fBrand', '#fCat'].forEach(s => $(s).addEventListener('input', applyFilters));
+['#q', '#fBrand', '#fCat'].forEach(s => $(s).addEventListener('input', applyFilters));
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.tab; applyFilters(); });
 $('#prev').addEventListener('click', () => { page--; render(); });
 $('#next').addEventListener('click', () => { page++; render(); });
 $('#refresh').addEventListener('click', () => { if (!running) load(); });
@@ -320,7 +337,7 @@ async function generate(codes){
       try {
         const r = await api({ action: 'generate', code });
         if (r.ok) {
-          const p = products.find(x => x.code === code); if (p) p.spec = true;
+          const p = products.find(x => x.code === code); if (p) { p.spec = true; p.ai = true; }
           run.set(code, { s: 'done', msg: (r.specs || []).length + ' specs' }); done++;
         } else { run.set(code, { s: 'fail', msg: r.error || 'Failed' }); failed++; }
       } catch (e) { run.set(code, { s: 'fail', msg: e.message }); failed++; }
