@@ -125,6 +125,7 @@ dialog p{color:var(--muted);font-size:14px;margin:0 0 14px;line-height:1.5}
   <section class="card tablecard">
     <div class="tabs" id="tabs">
       <button data-tab="no" class="on">Need specs<b id="tNo">0</b></button>
+      <button data-tab="fail">Failed<b id="tFail">0</b></button>
       <button data-tab="yes">Filled<b id="tYes">0</b></button>
       <button data-tab="ai">Filled by AI<b id="tAi">0</b></button>
       <button data-tab="all">All<b id="tAll">0</b></button>
@@ -217,7 +218,7 @@ async function load(){
   $('#rows').innerHTML = '<tr><td colspan="6" class="empty">Loading…</td></tr>';
   try {
     const data = await api({ action: 'list' });
-    products = (data.products || []).map(p => ({ code: String(p.code), name: p.name || '', brand: p.brand || '', category: p.category || '', spec: !!p.spec, ai: !!p.spec && !!p.ai, specs: p.specs || [] }));
+    products = (data.products || []).map(p => ({ code: String(p.code), name: p.name || '', brand: p.brand || '', category: p.category || '', spec: !!p.spec, ai: !!p.spec && !!p.ai, specs: p.specs || [], fail: p.spec ? '' : (p.fail || '') }));
     run.clear(); selected.clear();
     fillSelect('#fBrand', 'All brands', products.map(p => p.brand));
     fillSelect('#fCat', 'All categories', products.map(p => p.category));
@@ -254,7 +255,7 @@ function renderKpis(){
 function applyFilters(){
   const q = $('#q').value.trim().toLowerCase(), br = $('#fBrand').value, cat = $('#fCat').value;
   filtered = products.filter(p => {
-    const stOk = tab === 'all' || (tab === 'yes' ? p.spec : tab === 'ai' ? p.ai : !p.spec) || (tab === 'no' && run.has(p.code));
+    const stOk = tab === 'all' || (tab === 'yes' ? p.spec : tab === 'ai' ? p.ai : tab === 'fail' ? !!p.fail : (!p.spec && !p.fail)) || ((tab === 'no' || tab === 'fail') && run.has(p.code));
     if (!stOk) return false;
     if (br && p.brand !== br) return false;
     if (cat && p.category !== cat) return false;
@@ -271,12 +272,15 @@ function statusPill(p){
     if (r.s === 'done') return '<span class="pill ok">Generated (' + r.msg + ')</span>';
     return '<span class="pill warn" title="' + esc(r.msg) + '">' + esc(r.msg) + '</span>';
   }
+  if (p.fail) return '<span class="pill warn" title="' + esc(p.fail) + '">Failed: ' + esc(p.fail) + '</span>';
   return p.ai ? '<span class="pill ai">Filled by AI</span>' : p.spec ? '<span class="pill ok">Has specs</span>' : '<span class="pill bad">No specs</span>';
 }
 function render(){
   renderKpis();
   const nYes = products.filter(p => p.spec).length;
-  $('#tNo').textContent = (products.length - nYes).toLocaleString();
+  const nFail = products.filter(p => p.fail).length;
+  $('#tNo').textContent = (products.length - nYes - nFail).toLocaleString();
+  $('#tFail').textContent = nFail.toLocaleString();
   $('#tYes').textContent = nYes.toLocaleString();
   $('#tAi').textContent = products.filter(p => p.ai).length.toLocaleString();
   $('#tAll').textContent = products.length.toLocaleString();
@@ -363,9 +367,12 @@ async function generate(codes){
       try {
         const r = await api({ action: 'generate', code });
         if (r.ok) {
-          const p = products.find(x => x.code === code); if (p) { p.spec = true; p.ai = true; p.specs = r.specs || []; }
+          const p = products.find(x => x.code === code); if (p) { p.spec = true; p.ai = true; p.fail = ''; p.specs = r.specs || []; }
           run.set(code, { s: 'done', msg: (r.specs || []).length + ' specs' }); done++;
-        } else { run.set(code, { s: 'fail', msg: r.error || 'Failed' }); failed++; }
+        } else {
+          if (r.saved) { const p = products.find(x => x.code === code); if (p) p.fail = r.error || 'Failed'; }
+          run.set(code, { s: 'fail', msg: r.error || 'Failed' }); failed++;
+        }
       } catch (e) { run.set(code, { s: 'fail', msg: e.message }); failed++; }
       tick(); render();
     }
