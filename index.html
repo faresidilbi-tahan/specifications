@@ -46,6 +46,8 @@ button,select,input{font:inherit;color:inherit}
 .tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
 .tabs button b{font-weight:900;margin-left:6px;font-size:12px;background:var(--line);padding:2px 8px;border-radius:99px}
 tr.click{cursor:pointer}
+tr.synced td{opacity:.5;filter:grayscale(1) blur(.5px);transition:all .15s}
+tr.synced:hover td{opacity:.85;filter:none}
 .specs{width:100%;font-size:14px;margin:4px 0 14px}
 .specs td{padding:8px 6px;border-bottom:1px solid var(--line)}
 .specs td:first-child{font-weight:700;color:var(--muted);width:42%}
@@ -128,6 +130,7 @@ dialog p{color:var(--muted);font-size:14px;margin:0 0 14px;line-height:1.5}
       <button data-tab="fail">Failed<b id="tFail">0</b></button>
       <button data-tab="yes">Filled<b id="tYes">0</b></button>
       <button data-tab="ai">Filled by AI<b id="tAi">0</b></button>
+      <button data-tab="synced">Synced<b id="tSynced">0</b></button>
       <button data-tab="all">All<b id="tAll">0</b></button>
     </div>
     <div class="tools">
@@ -168,7 +171,7 @@ dialog p{color:var(--muted);font-size:14px;margin:0 0 14px;line-height:1.5}
 </dialog>
 
 <dialog id="confirm">
-  <h3>Generate specs</h3>
+  <h3 id="cTitle">Generate specs</h3>
   <p id="cText"></p>
   <div class="dbtns"><button class="btn" id="cNo">Cancel</button><button class="btn primary" id="cYes">Generate</button></div>
 </dialog>
@@ -218,7 +221,7 @@ async function load(){
   $('#rows').innerHTML = '<tr><td colspan="6" class="empty">Loading…</td></tr>';
   try {
     const data = await api({ action: 'list' });
-    products = (data.products || []).map(p => ({ code: String(p.code), name: p.name || '', brand: p.brand || '', category: p.category || '', spec: !!p.spec, ai: !!p.spec && !!p.ai, specs: p.specs || [], fail: p.spec ? '' : (p.fail || '') }));
+    products = (data.products || []).map(p => ({ code: String(p.code), name: p.name || '', brand: p.brand || '', category: p.category || '', spec: !!p.spec, ai: !!p.spec && !!p.ai, specs: p.specs || [], fail: p.spec ? '' : (p.fail || ''), synced: !!p.spec && !!p.synced }));
     run.clear(); selected.clear();
     fillSelect('#fBrand', 'All brands', products.map(p => p.brand));
     fillSelect('#fCat', 'All categories', products.map(p => p.category));
@@ -255,7 +258,7 @@ function renderKpis(){
 function applyFilters(){
   const q = $('#q').value.trim().toLowerCase(), br = $('#fBrand').value, cat = $('#fCat').value;
   filtered = products.filter(p => {
-    const stOk = tab === 'all' || (tab === 'yes' ? p.spec : tab === 'ai' ? p.ai : tab === 'fail' ? !!p.fail : (!p.spec && !p.fail)) || ((tab === 'no' || tab === 'fail') && run.has(p.code));
+    const stOk = tab === 'all' || (tab === 'yes' ? p.spec : tab === 'ai' ? (p.ai && !p.synced) : tab === 'synced' ? p.synced : tab === 'fail' ? !!p.fail : (!p.spec && !p.fail)) || ((tab === 'no' || tab === 'fail' || tab === 'ai') && run.has(p.code));
     if (!stOk) return false;
     if (br && p.brand !== br) return false;
     if (cat && p.category !== cat) return false;
@@ -268,13 +271,16 @@ function statusPill(p){
   const r = run.get(p.code);
   if (r) {
     if (r.s === 'queued') return '<span class="pill q">Queued</span>';
-    if (r.s === 'working') return '<span class="pill work">Generating…</span>';
-    if (r.s === 'done') return '<span class="pill ok">Generated (' + r.msg + ')</span>';
+    if (r.s === 'working') return '<span class="pill work">Working…</span>';
+    if (r.s === 'done') return '<span class="pill ' + (r.msg === 'Synced' ? 'q' : 'ok') + '">' + esc(r.msg) + '</span>';
     return '<span class="pill warn" title="' + esc(r.msg) + '">' + esc(r.msg) + '</span>';
   }
   if (p.fail) return '<span class="pill warn" title="' + esc(p.fail) + '">Failed: ' + esc(p.fail) + '</span>';
+  if (p.synced) return '<span class="pill q">Synced</span>';
   return p.ai ? '<span class="pill ai">Filled by AI</span>' : p.spec ? '<span class="pill ok">Has specs</span>' : '<span class="pill bad">No specs</span>';
 }
+// what can be ticked: AI-filled products to sync in the Filled by AI tab, products without specs elsewhere
+const canPick = p => tab === 'ai' ? (p.ai && !p.synced) : !p.spec;
 function render(){
   renderKpis();
   const nYes = products.filter(p => p.spec).length;
@@ -282,24 +288,26 @@ function render(){
   $('#tNo').textContent = (products.length - nYes - nFail).toLocaleString();
   $('#tFail').textContent = nFail.toLocaleString();
   $('#tYes').textContent = nYes.toLocaleString();
-  $('#tAi').textContent = products.filter(p => p.ai).length.toLocaleString();
+  $('#tAi').textContent = products.filter(p => p.ai && !p.synced).length.toLocaleString();
   $('#tAll').textContent = products.length.toLocaleString();
+  $('#tSynced').textContent = products.filter(p => p.synced).length.toLocaleString();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   page = Math.min(page, pages - 1);
   const slice = filtered.slice(page * PAGE, page * PAGE + PAGE);
   $('#rows').innerHTML = slice.length ? slice.map(p =>
-    '<tr' + (p.spec ? ' class="click" title="Click to see the specs"' : '') + ' data-row="' + esc(p.code) + '"><td><input type="checkbox" data-code="' + esc(p.code) + '"' + (selected.has(p.code) ? ' checked' : '') + (p.spec ? ' disabled title="Already has specs"' : '') + '></td>' +
+    '<tr class="' + (p.spec ? 'click ' : '') + (p.synced ? 'synced' : '') + '"' + (p.spec ? ' title="Click to see the specs"' : '') + ' data-row="' + esc(p.code) + '"><td><input type="checkbox" data-code="' + esc(p.code) + '"' + (selected.has(p.code) ? ' checked' : '') + (canPick(p) ? '' : ' disabled') + '></td>' +
     '<td class="code">' + esc(p.code) + '</td><td>' + esc(p.name) + '</td><td>' + esc(p.brand) + '</td><td>' + esc(p.category) + '</td><td>' + statusPill(p) + '</td></tr>'
   ).join('') : '<tr><td colspan="6" class="empty">No products match</td></tr>';
   $('#pageInfo').textContent = filtered.length.toLocaleString() + ' products · page ' + (page + 1) + ' of ' + pages;
   $('#prev').disabled = page === 0;
   $('#next').disabled = page >= pages - 1;
-  const selectable = slice.filter(p => !p.spec);
+  const selectable = slice.filter(canPick);
   $('#pageAll').checked = selectable.length > 0 && selectable.every(p => selected.has(p.code));
   $('#selCount').textContent = selected.size.toLocaleString();
   $('#gen').disabled = running || selected.size === 0;
-  $('#gen').textContent = selected.size ? 'Generate specs (' + selected.size + ')' : 'Generate specs';
+  const verb = tab === 'ai' ? 'Sync to Shopify' : 'Generate specs';
+  $('#gen').textContent = selected.size ? verb + ' (' + selected.size + ')' : verb;
 }
 
 /* ---------- selection ---------- */
@@ -323,54 +331,65 @@ $('#rows').addEventListener('click', e => {
 });
 $('#dClose').addEventListener('click', () => $('#specsDlg').close());
 $('#pageAll').addEventListener('change', e => {
-  filtered.slice(page * PAGE, page * PAGE + PAGE).filter(p => !p.spec).forEach(p => e.target.checked ? selected.add(p.code) : selected.delete(p.code));
+  filtered.slice(page * PAGE, page * PAGE + PAGE).filter(canPick).forEach(p => e.target.checked ? selected.add(p.code) : selected.delete(p.code));
   render();
 });
-$('#selAll').addEventListener('click', () => { filtered.filter(p => !p.spec).forEach(p => selected.add(p.code)); render(); });
+$('#selAll').addEventListener('click', () => { filtered.filter(canPick).forEach(p => selected.add(p.code)); render(); });
 $('#selNone').addEventListener('click', () => { selected.clear(); render(); });
 $('#cats').addEventListener('click', e => {
   const row = e.target.closest('.catrow'); if (!row) return;
   const cat = row.dataset.cat === 'No category' ? '' : row.dataset.cat;
-  $('#fCat').value = cat; tab = 'no'; applyFilters();
+  $('#fCat').value = cat; tab = 'no'; selected.clear(); applyFilters();
 });
 ['#q', '#fBrand', '#fCat'].forEach(s => $(s).addEventListener('input', applyFilters));
-$('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.tab; applyFilters(); });
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.tab; selected.clear(); applyFilters(); });
 $('#prev').addEventListener('click', () => { page--; render(); });
 $('#next').addEventListener('click', () => { page++; render(); });
 $('#refresh').addEventListener('click', () => { if (!running) load(); });
 
-/* ---------- generate ---------- */
+/* ---------- generate / sync ---------- */
+let job = 'generate';
 $('#gen').addEventListener('click', () => {
-  const n = selected.size;
-  $('#cText').textContent = 'AI will look up ' + n + ' product' + (n > 1 ? 's' : '') + ' online and write the specs into the sheet. Each product uses AI credits and takes up to a minute.';
+  const n = selected.size, s = n > 1 ? 's' : '';
+  job = tab === 'ai' ? 'sync' : 'generate';
+  $('#cTitle').textContent = job === 'sync' ? 'Sync to Shopify' : 'Generate specs';
+  $('#cYes').textContent = job === 'sync' ? 'Sync' : 'Generate';
+  $('#cText').textContent = job === 'sync'
+    ? 'The specs of ' + n + ' product' + s + ' will be written to the Shopify product specifications metafield, replacing what is there now.'
+    : 'AI will look up ' + n + ' product' + s + ' online and write the specs into the sheet. Each product uses AI credits and takes up to a minute.';
   $('#confirm').showModal();
 });
 $('#cNo').addEventListener('click', () => $('#confirm').close());
-$('#cYes').addEventListener('click', () => { $('#confirm').close(); generate([...selected]); });
+$('#cYes').addEventListener('click', () => { $('#confirm').close(); runJob([...selected], job); });
 $('#stop').addEventListener('click', () => { stopFlag = true; $('#stop').disabled = true; $('#pText').textContent = 'Stopping after the current products…'; });
 
-async function generate(codes){
+async function runJob(codes, action){
+  const sync = action === 'sync';
   running = true; stopFlag = false;
   let done = 0, failed = 0, i = 0;
   codes.forEach(c => run.set(c, { s: 'queued' }));
   selected.clear();
   $('#progress').classList.add('on'); $('#stop').disabled = false;
   const tick = () => {
-    $('#pText').textContent = 'Generating… ' + (done + failed) + ' of ' + codes.length + (failed ? ' · ' + failed + ' failed' : '');
+    $('#pText').textContent = (sync ? 'Syncing… ' : 'Generating… ') + (done + failed) + ' of ' + codes.length + (failed ? ' · ' + failed + ' failed' : '');
     $('#pBar').style.width = ((done + failed) / codes.length * 100) + '%';
   };
   tick(); render();
   const worker = async () => {
     while (i < codes.length && !stopFlag) {
       const code = codes[i++];
+      const p = products.find(x => x.code === code);
       run.set(code, { s: 'working' }); render();
       try {
-        const r = await api({ action: 'generate', code });
-        if (r.ok) {
-          const p = products.find(x => x.code === code); if (p) { p.spec = true; p.ai = true; p.fail = ''; p.specs = r.specs || []; }
-          run.set(code, { s: 'done', msg: (r.specs || []).length + ' specs' }); done++;
+        const r = await api({ action, code });
+        if (r.ok && sync) {
+          if (p) p.synced = true;
+          run.set(code, { s: 'done', msg: 'Synced' }); done++;
+        } else if (r.ok) {
+          if (p) { p.spec = true; p.ai = true; p.fail = ''; p.specs = r.specs || []; }
+          run.set(code, { s: 'done', msg: 'Generated (' + (r.specs || []).length + ' specs)' }); done++;
         } else {
-          if (r.saved) { const p = products.find(x => x.code === code); if (p) p.fail = r.error || 'Failed'; }
+          if (r.saved && p) p.fail = r.error || 'Failed';
           run.set(code, { s: 'fail', msg: r.error || 'Failed' }); failed++;
         }
       } catch (e) { run.set(code, { s: 'fail', msg: e.message }); failed++; }
@@ -380,7 +399,7 @@ async function generate(codes){
   await Promise.all(Array.from({ length: PARALLEL }, worker));
   codes.forEach(c => { if (run.get(c).s === 'queued') run.delete(c); });
   running = false;
-  $('#pText').textContent = (stopFlag ? 'Stopped. ' : 'Finished. ') + done + ' generated' + (failed ? ', ' + failed + ' failed' : '') + '.';
+  $('#pText').textContent = (stopFlag ? 'Stopped. ' : 'Finished. ') + done + (sync ? ' synced' : ' generated') + (failed ? ', ' + failed + ' failed' : '') + '.';
   $('#stop').disabled = true;
   render();
 }
