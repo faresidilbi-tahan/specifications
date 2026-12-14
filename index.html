@@ -45,6 +45,11 @@ button,select,input{font:inherit;color:inherit}
 .tabs button{border:0;background:none;padding:10px 14px;font-weight:700;font-size:14px;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-1px}
 .tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
 .tabs button b{font-weight:900;margin-left:6px;font-size:12px;background:var(--line);padding:2px 8px;border-radius:99px}
+tr.click{cursor:pointer}
+.specs{width:100%;font-size:14px;margin:4px 0 14px}
+.specs td{padding:8px 6px;border-bottom:1px solid var(--line)}
+.specs td:first-child{font-weight:700;color:var(--muted);width:42%}
+#specsDlg{width:min(560px,94vw)}
 .pill.ai{background:rgba(110,86,207,.16);color:var(--accent)}
 .tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
 .tools input[type=search],.tools select,.field input{border:1px solid var(--line);background:var(--card);padding:9px 12px;border-radius:10px;font-size:14px;outline:none}
@@ -154,6 +159,13 @@ dialog p{color:var(--muted);font-size:14px;margin:0 0 14px;line-height:1.5}
   <div class="dbtns"><button class="btn" id="sCancel">Cancel</button><button class="btn primary" id="sSave">Save</button></div>
 </dialog>
 
+<dialog id="specsDlg">
+  <h3 id="dName"></h3>
+  <p id="dMeta"></p>
+  <table class="specs"><tbody id="dSpecs"></tbody></table>
+  <div class="dbtns"><button class="btn primary" id="dClose">Close</button></div>
+</dialog>
+
 <dialog id="confirm">
   <h3>Generate specs</h3>
   <p id="cText"></p>
@@ -205,7 +217,7 @@ async function load(){
   $('#rows').innerHTML = '<tr><td colspan="6" class="empty">Loading…</td></tr>';
   try {
     const data = await api({ action: 'list' });
-    products = (data.products || []).map(p => ({ code: String(p.code), name: p.name || '', brand: p.brand || '', category: p.category || '', spec: !!p.spec, ai: !!p.spec && !!p.ai }));
+    products = (data.products || []).map(p => ({ code: String(p.code), name: p.name || '', brand: p.brand || '', category: p.category || '', spec: !!p.spec, ai: !!p.spec && !!p.ai, specs: p.specs || [] }));
     run.clear(); selected.clear();
     fillSelect('#fBrand', 'All brands', products.map(p => p.brand));
     fillSelect('#fCat', 'All categories', products.map(p => p.category));
@@ -273,7 +285,7 @@ function render(){
   page = Math.min(page, pages - 1);
   const slice = filtered.slice(page * PAGE, page * PAGE + PAGE);
   $('#rows').innerHTML = slice.length ? slice.map(p =>
-    '<tr><td><input type="checkbox" data-code="' + esc(p.code) + '"' + (selected.has(p.code) ? ' checked' : '') + (p.spec ? ' disabled title="Already has specs"' : '') + '></td>' +
+    '<tr' + (p.spec ? ' class="click" title="Click to see the specs"' : '') + ' data-row="' + esc(p.code) + '"><td><input type="checkbox" data-code="' + esc(p.code) + '"' + (selected.has(p.code) ? ' checked' : '') + (p.spec ? ' disabled title="Already has specs"' : '') + '></td>' +
     '<td class="code">' + esc(p.code) + '</td><td>' + esc(p.name) + '</td><td>' + esc(p.brand) + '</td><td>' + esc(p.category) + '</td><td>' + statusPill(p) + '</td></tr>'
   ).join('') : '<tr><td colspan="6" class="empty">No products match</td></tr>';
   $('#pageInfo').textContent = filtered.length.toLocaleString() + ' products · page ' + (page + 1) + ' of ' + pages;
@@ -292,6 +304,20 @@ $('#rows').addEventListener('change', e => {
   e.target.checked ? selected.add(code) : selected.delete(code);
   render();
 });
+$('#rows').addEventListener('click', e => {
+  if (e.target.closest('td:first-child')) return;
+  const tr = e.target.closest('tr[data-row]'); if (!tr) return;
+  const p = products.find(x => x.code === tr.dataset.row);
+  if (!p || !p.spec) return;
+  $('#dName').textContent = p.name || p.code;
+  $('#dMeta').textContent = [p.code, p.brand, p.category, p.ai ? 'Filled by AI' : 'From Oracle'].filter(Boolean).join(' · ');
+  $('#dSpecs').innerHTML = p.specs.length ? p.specs.map(s => {
+    const i = s.indexOf(':');
+    return i < 0 ? '<tr><td colspan="2">' + esc(s) + '</td></tr>' : '<tr><td>' + esc(s.slice(0, i).trim()) + '</td><td>' + esc(s.slice(i + 1).trim()) + '</td></tr>';
+  }).join('') : '<tr><td colspan="2">Press Refresh to load these specs.</td></tr>';
+  $('#specsDlg').showModal();
+});
+$('#dClose').addEventListener('click', () => $('#specsDlg').close());
 $('#pageAll').addEventListener('change', e => {
   filtered.slice(page * PAGE, page * PAGE + PAGE).filter(p => !p.spec).forEach(p => e.target.checked ? selected.add(p.code) : selected.delete(p.code));
   render();
@@ -337,7 +363,7 @@ async function generate(codes){
       try {
         const r = await api({ action: 'generate', code });
         if (r.ok) {
-          const p = products.find(x => x.code === code); if (p) { p.spec = true; p.ai = true; }
+          const p = products.find(x => x.code === code); if (p) { p.spec = true; p.ai = true; p.specs = r.specs || []; }
           run.set(code, { s: 'done', msg: (r.specs || []).length + ' specs' }); done++;
         } else { run.set(code, { s: 'fail', msg: r.error || 'Failed' }); failed++; }
       } catch (e) { run.set(code, { s: 'fail', msg: e.message }); failed++; }
