@@ -130,6 +130,7 @@ dialog p{color:var(--muted);font-size:14px;margin:0 0 14px;line-height:1.5}
     <div class="tabs" id="tabs">
       <button data-tab="no" class="on">Need specs<b id="tNo">0</b></button>
       <button data-tab="fail">Failed<b id="tFail">0</b></button>
+      <button data-tab="few">Few specs<b id="tFew">0</b></button>
       <button data-tab="yes">Filled<b id="tYes">0</b></button>
       <button data-tab="ai">Filled by AI<b id="tAi">0</b></button>
       <button data-tab="synced">Synced<b id="tSynced">0</b></button>
@@ -185,7 +186,10 @@ const store = {
   set(k,v){ try { localStorage.setItem(k,v) } catch(e){} }
 };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const PAGE = 50, PARALLEL = 2;
+const PAGE = 50, PARALLEL = 2, MIN_SPECS = 4;
+// products that have specs but fewer than MIN_SPECS filled lines (e.g. only Model, Warranty, Color)
+const specCount = p => (p.specs || []).filter(s => { const t = String(s).trim(); const i = t.indexOf(':'); return i < 0 ? !!t : !!t.slice(i + 1).trim(); }).length;
+const isFew = p => p.spec && specCount(p) < MIN_SPECS;
 const DEFAULT_URL = 'https://n8n.srv838782.hstgr.cloud/webhook/specs-dashboard';
 
 let products = [], filtered = [], page = 0, tab = 'no';
@@ -261,7 +265,7 @@ function renderKpis(){
 function applyFilters(){
   const q = $('#q').value.trim().toLowerCase(), br = $('#fBrand').value, cat = $('#fCat').value;
   filtered = products.filter(p => {
-    const stOk = tab === 'all' || (tab === 'yes' ? p.spec : tab === 'ai' ? (p.ai && !p.synced) : tab === 'synced' ? p.synced : tab === 'fail' ? !!p.fail : (!p.spec && !p.fail)) || ((tab === 'no' || tab === 'fail' || tab === 'ai') && run.has(p.code));
+    const stOk = tab === 'all' || (tab === 'yes' ? p.spec : tab === 'few' ? isFew(p) : tab === 'ai' ? (p.ai && !p.synced) : tab === 'synced' ? p.synced : tab === 'fail' ? !!p.fail : (!p.spec && !p.fail)) || ((tab === 'no' || tab === 'fail' || tab === 'ai' || tab === 'few') && run.has(p.code));
     if (!stOk) return false;
     if (br && p.brand !== br) return false;
     if (cat && p.category !== cat) return false;
@@ -279,11 +283,12 @@ function statusPill(p){
     return '<span class="pill warn" title="' + esc(r.msg) + '">' + esc(r.msg) + '</span>';
   }
   if (p.fail) return '<span class="pill warn" title="' + esc(p.fail) + '">Failed: ' + esc(p.fail) + '</span>';
+  if (isFew(p)) return '<span class="pill warn">Only ' + specCount(p) + ' spec' + (specCount(p) === 1 ? '' : 's') + '</span>';
   if (p.synced) return '<span class="pill q">Synced</span>';
   return p.ai ? '<span class="pill ai">Filled by AI</span>' : p.spec ? '<span class="pill ok">Has specs</span>' : '<span class="pill bad">No specs</span>';
 }
 // what can be ticked: AI-filled products to sync in the Filled by AI tab, products without specs elsewhere
-const canPick = p => tab === 'ai' ? (p.ai && !p.synced) : !p.spec;
+const canPick = p => tab === 'ai' ? (p.ai && !p.synced) : tab === 'few' ? isFew(p) : !p.spec;
 // direct product links (abedtahan.com/products/...), looked up on Shopify by SKU for the rows on screen
 let urlMap = {};
 try { urlMap = JSON.parse(store.get('specs_urls') || '{}') || {}; } catch (e) { urlMap = {}; }
@@ -316,6 +321,7 @@ function render(){
   $('#tNo').textContent = (products.length - nYes - nFail).toLocaleString();
   $('#tFail').textContent = nFail.toLocaleString();
   $('#tYes').textContent = nYes.toLocaleString();
+  $('#tFew').textContent = products.filter(isFew).length.toLocaleString();
   $('#tAi').textContent = products.filter(p => p.ai && !p.synced).length.toLocaleString();
   $('#tAll').textContent = products.length.toLocaleString();
   $('#tSynced').textContent = products.filter(p => p.synced).length.toLocaleString();
