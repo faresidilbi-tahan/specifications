@@ -213,6 +213,9 @@ const PAGE = 50, PARALLEL = 2, MIN_SPECS = 4;
 // products that have specs but fewer than MIN_SPECS filled lines (e.g. only Model, Warranty, Color)
 const specCount = p => (p.specs || []).filter(s => { const t = String(s).trim(); const i = t.indexOf(':'); return i < 0 ? !!t : !!t.slice(i + 1).trim(); }).length;
 const isFew = p => p.spec && specCount(p) < MIN_SPECS;
+// toy and game categories do not need a spec sheet: hidden from every count, tab and list (edit this list to change it)
+const IGNORED_CATS = new Set(['pre-school toys','games & puzzles','board games','arts & crafts','pretend play','outdoor toys','collectibles & gadgets','outdoor play','puzzles','escape room game','soft toys','characters & action figures','race tracks & circuits','motorized vehicles (toys)','motorized vehicles','skates & ride-ons','interactive & learning toys','party games','dolls','animal toys & figures','science kits','creative toys','activity & learning games','transport & car toys','construction','family games','kids dress up','animal figures','play sets & construction','scientific games','construction toys','dolls & princesses','wooden baby toys','card games','plushes','musical toys','collectibles boys','play tables','action toys','pocket money toys','robots & drones (kids)','robots & drones (toys)','building blocks','toys','electronic toys','educational toys','activity toys','craft sets','rattles & teething toys','trucks (toys)','bath toys']);
+const isIgnored = p => IGNORED_CATS.has(String(p.category || '').toLowerCase().replace(/\s+/g, ' ').trim());
 const DEFAULT_URL = 'https://n8n.srv838782.hstgr.cloud/webhook/specs-dashboard';
 
 let products = [], filtered = [], page = 0, tab = 'no';
@@ -250,12 +253,14 @@ async function load(){
   $('#rows').innerHTML = '<tr><td colspan="7" class="empty">Loading…</td></tr>';
   try {
     const data = await api({ action: 'list' });
-    products = (data.products || []).map(p => ({ code: String(p.code), name: p.name || '', brand: p.brand || '', category: p.category || '', spec: !!p.spec, ai: !!p.spec && !!p.ai, specs: p.specs || [], fail: p.spec ? '' : (p.fail || ''), synced: !!p.spec && !!p.synced }));
+    const everything = (data.products || []).map(p => ({ code: String(p.code), name: p.name || '', brand: p.brand || '', category: p.category || '', spec: !!p.spec, ai: !!p.spec && !!p.ai, specs: p.specs || [], fail: p.spec ? '' : (p.fail || ''), synced: !!p.spec && !!p.synced }));
+    products = everything.filter(p => !isIgnored(p));
+    const hidden = everything.length - products.length;
     run.clear(); selected.clear(); urlFailed.clear();
     Object.keys(urlMap).forEach(k => { if (!urlMap[k]) delete urlMap[k]; });
     fillSelect('#fBrand', 'All brands', products.map(p => p.brand));
     fillSelect('#fCat', 'All categories', products.map(p => p.category));
-    $('#sub').textContent = 'Abed Tahan · Full Data Sheet · updated ' + new Date().toLocaleTimeString();
+    $('#sub').textContent = 'Abed Tahan · Full Data Sheet · updated ' + new Date().toLocaleTimeString() + (hidden ? ' · ' + hidden.toLocaleString() + ' toys & games hidden' : '');
     applyFilters();
   } catch (e) {
     showErr('Could not load products: ' + e.message + '. Check Settings and that the n8n workflow is active.');
