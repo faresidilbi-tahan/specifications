@@ -54,6 +54,15 @@ button,select,input{font:inherit;color:inherit}
 .cbar .g{background:var(--ok)}.cbar .s{background:var(--accent)}.cbar .f{background:var(--warn)}.cbar .m{background:var(--bad)}
 .catkey{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--muted);margin-top:10px}
 .catkey span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+.excl{padding:14px 20px;margin-bottom:14px}
+.excl summary{cursor:pointer;font-weight:900;font-size:15px;list-style:none;display:flex;align-items:center;gap:8px}
+.excl summary::-webkit-details-marker{display:none}
+.excl summary::before{content:"▸";color:var(--accent);transition:transform .15s}
+.excl[open] summary::before{transform:rotate(90deg)}
+.excl summary small{font-weight:700;color:var(--muted);font-size:12.5px}
+.excl h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:14px 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:3px 10px;font-size:12.5px;font-weight:700}
 .tablecard{padding:18px 20px}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:14px}
 .tabs button{border:0;background:none;padding:10px 14px;font-weight:700;font-size:14px;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-1px}
@@ -122,6 +131,15 @@ dialog p{color:var(--muted);font-size:14px;margin:0 0 14px;line-height:1.5}
   </header>
 
   <div class="err" id="err"></div>
+
+  <details class="card excl" open>
+    <summary>Excluded categories <small>(hidden from every count and list)</small></summary>
+    <h3>Home &amp; lifestyle</h3>
+    <div class="chips" id="exHome"></div>
+    <h3>Toys &amp; games</h3>
+    <div class="chips" id="exToys"></div>
+  </details>
+
 
   <section class="kpis">
     <div class="card kpi"><div class="l">Total products</div><div class="v" id="kTotal">–</div></div>
@@ -215,6 +233,12 @@ const specCount = p => (p.specs || []).filter(s => { const t = String(s).trim();
 const isFew = p => p.spec && specCount(p) < MIN_SPECS;
 // toy and game categories do not need a spec sheet: hidden from every count, tab and list (edit this list to change it)
 const IGNORED_CATS = new Set(['pre-school toys','games & puzzles','board games','arts & crafts','pretend play','outdoor toys','collectibles & gadgets','outdoor play','puzzles','escape room game','soft toys','characters & action figures','race tracks & circuits','motorized vehicles (toys)','motorized vehicles','skates & ride-ons','interactive & learning toys','party games','dolls','animal toys & figures','science kits','creative toys','activity & learning games','transport & car toys','construction','family games','kids dress up','animal figures','play sets & construction','scientific games','construction toys','dolls & princesses','wooden baby toys','card games','plushes','musical toys','collectibles boys','play tables','action toys','pocket money toys','robots & drones (kids)','robots & drones (toys)','building blocks','toys','electronic toys','educational toys','activity toys','craft sets','rattles & teething toys','trucks (toys)','bath toys','kitchenware','tableware','table ware','bath room','bathroom','back to school','home decor','cookware & bakeware','trashcans','kitchen ware','home linen','bath linens','cook ware','gift shop']);
+const EXCL_HOME = ['Back to School','Bath Linens','Bath Room','Cookware & Bakeware','Gift Shop','Home Decor','Home Linen','Kitchenware','Tableware','Trashcans'];
+const EXCL_TOYS = ['Action Toys','Activity & Learning Games','Activity Toys','Animal Figures','Animal Toys & Figures','Arts & Crafts','Bath Toys','Board Games','Building Blocks','Card Games','Characters & Action Figures','Collectibles & Gadgets','Collectibles Boys','Construction','Construction Toys','Craft Sets','Creative Toys','Dolls','Dolls & Princesses','Educational Toys','Electronic Toys','Escape Room Game','Family Games','Games & Puzzles','Interactive & Learning Toys','Kids Dress Up','Motorized Vehicles','Motorized Vehicles (Toys)','Musical Toys','Outdoor Play','Outdoor Toys','Party Games','Play Sets & Construction','Play Tables','Plushes','Pocket Money Toys','Pre-School Toys','Pretend Play','Puzzles','Race Tracks & Circuits','Rattles & Teething Toys','Robots & Drones (Kids)','Robots & Drones (Toys)','Science Kits','Scientific Games','Skates & Ride-Ons','Soft Toys','Toys','Transport & Car Toys','Trucks (Toys)','Wooden Baby Toys'];
+(function(){
+  const f = (id, a) => { const el = document.getElementById(id); if (el) el.innerHTML = a.map(x => '<span>' + x.replace(/&/g, '&amp;') + '</span>').join(''); };
+  f('exHome', EXCL_HOME); f('exToys', EXCL_TOYS);
+})();
 const isIgnored = p => IGNORED_CATS.has(String(p.category || '').toLowerCase().replace(/\s+/g, ' ').trim());
 const DEFAULT_URL = 'https://n8n.srv838782.hstgr.cloud/webhook/specs-dashboard';
 
@@ -260,7 +284,7 @@ async function load(){
     Object.keys(urlMap).forEach(k => { if (!urlMap[k]) delete urlMap[k]; });
     fillSelect('#fBrand', 'All brands', products.map(p => p.brand));
     fillSelect('#fCat', 'All categories', products.map(p => p.category));
-    $('#sub').textContent = 'Abed Tahan · Full Data Sheet · updated ' + new Date().toLocaleTimeString() + (hidden ? ' · ' + hidden.toLocaleString() + ' toys & games hidden' : '');
+    $('#sub').textContent = 'Abed Tahan · Full Data Sheet · updated ' + new Date().toLocaleTimeString() + (hidden ? ' · ' + hidden.toLocaleString() + ' excluded-category products hidden' : '');
     applyFilters();
   } catch (e) {
     showErr('Could not load products: ' + e.message + '. Check Settings and that the n8n workflow is active.');
